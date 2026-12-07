@@ -53,6 +53,17 @@ export interface WhatsAppConfig {
   /** Override for tests. */
   apiBase?: string;
   apiVersion?: string;
+  /**
+   * The messaging account Meta should bill, sent as `messaging_account_id` on
+   * every POST to `/{phone-number-id}/messages`.
+   *
+   * A number can belong to more than one messaging account. Without this, Meta
+   * bills one it picks, and a token that cannot use that account fails every
+   * send with `(#10) Viewer cannot access the provided Paid Message Account`.
+   * Meta plans to make it required in a 2027 Graph API version for tokens that
+   * can reach more than one account on a number. Unset, requests are unchanged.
+   */
+  messagingAccountId?: string;
 }
 
 // ---------- Resource types ----------
@@ -202,8 +213,23 @@ export interface WhatsAppCoexistenceStatus {
 
 // ---------- Adapter interface ----------
 
+/**
+ * Meta's pacing signal on a Cloud API send: `accepted`, or
+ * `held_for_quality_assessment` when Meta is holding a marketing message while
+ * it checks quality. Kept open to strings Meta may add later.
+ */
+export type WhatsAppMessageStatus = 'accepted' | 'held_for_quality_assessment' | (string & {});
+
+/** The receipt `send()` returns, with Meta's `message_status` when it sent one. */
+export interface WhatsAppDeliveryReceipt extends DeliveryReceipt {
+  /** Absent on older Graph API responses and on failed sends. */
+  messageStatus?: WhatsAppMessageStatus;
+}
+
 export interface WhatsAppAdapter extends Adapter {
   readonly channel: 'whatsapp';
+
+  send(message: OutboundMessage): Promise<WhatsAppDeliveryReceipt>;
 
   /** Translate a WhatsApp status webhook into DeliveryReceipts. */
   parseStatuses(rawBody: unknown): DeliveryReceipt[];
@@ -974,6 +1000,10 @@ export function createWhatsAppAdapter(config: WhatsAppConfig): WhatsAppAdapter {
   const apiVersion = (): string => config.apiVersion ?? 'v23.0';
   const sendUrl = (): string =>
     `${apiBase()}/${apiVersion()}/${config.phoneNumberId}/messages`;
+  const withAccount = <T extends object>(body: T): T =>
+    config.messagingAccountId
+      ? { ...body, messaging_account_id: config.messagingAccountId }
+      : body;
   const mediaUrl = (): string =>
     `${apiBase()}/${apiVersion()}/${config.phoneNumberId}/media`;
   const authHeaders = (): Record<string, string> => ({
@@ -981,7 +1011,7 @@ export function createWhatsAppAdapter(config: WhatsAppConfig): WhatsAppAdapter {
     'content-type': 'application/json',
   });
 
-  async function send(message: OutboundMessage): Promise<DeliveryReceipt> {
+  async function send(message: OutboundMessage): Promise<WhatsAppDeliveryReceipt> {
     const payload = {
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
@@ -993,11 +1023,11 @@ export function createWhatsAppAdapter(config: WhatsAppConfig): WhatsAppAdapter {
     const res = await fetch(sendUrl(), {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(payload),
+      body: JSON.stringify(withAccount(payload)),
     });
 
     const data = (await res.json().catch(() => ({}))) as {
-      messages?: Array<{ id: string }>;
+      messages?: Array<{ id: string; message_status?: string }>;
       error?: WhatsAppApiError;
     };
 
@@ -1006,6 +1036,9 @@ export function createWhatsAppAdapter(config: WhatsAppConfig): WhatsAppAdapter {
         messageId: message.id,
         externalId: data.messages[0].id,
         status: 'sent',
+        ...(data.messages[0].message_status
+          ? { messageStatus: data.messages[0].message_status }
+          : {}),
         timestamp: new Date().toISOString(),
         recipientId: message.contact.channelUserId,
       };
@@ -1661,14 +1694,14 @@ export function createWhatsAppAdapter(config: WhatsAppConfig): WhatsAppAdapter {
     const res = await fetch(sendUrl(), {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify({
+      body: JSON.stringify(withAccount({
         messaging_product: 'whatsapp',
         recipient_type: 'individual',
         to: contact.channelUserId,
         status: 'read',
         message_id: externalMessageId,
         typing_indicator: { type: 'text' },
-      }),
+      })),
     });
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -1682,11 +1715,11 @@ export function createWhatsAppAdapter(config: WhatsAppConfig): WhatsAppAdapter {
     const res = await fetch(sendUrl(), {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify({
+      body: JSON.stringify(withAccount({
         messaging_product: 'whatsapp',
         status: 'read',
         message_id: externalMessageId,
-      }),
+      })),
     });
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -1704,14 +1737,14 @@ export function createWhatsAppAdapter(config: WhatsAppConfig): WhatsAppAdapter {
     const res = await fetch(sendUrl(), {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify({
+      body: JSON.stringify(withAccount({
         messaging_product: 'whatsapp',
         recipient_type: 'individual',
         to: contact.channelUserId,
         type: 'reaction',
         // An empty emoji removes a reaction the business previously sent.
         reaction: { message_id: externalMessageId, emoji },
-      }),
+      })),
     });
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;

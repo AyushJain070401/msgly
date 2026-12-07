@@ -1059,3 +1059,94 @@ describe('getChatLink', () => {
     expect(await a.getChatLink!()).toBeNull();
   });
 });
+
+describe('messagingAccountId', () => {
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  function mockSend() {
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(init!.body as string));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ messages: [{ id: 'wamid.ABC' }] }),
+      } as Response;
+    }) as unknown as typeof fetch;
+    return bodies;
+  }
+
+  const contact = { channel: 'whatsapp' as const, channelUserId: '919999999999' };
+  const message = {
+    id: 'm-1',
+    direction: 'outbound' as const,
+    channel: 'whatsapp' as const,
+    account: { channel: 'whatsapp' as const, channelAccountId: '123456789' },
+    contact,
+    timestamp: new Date().toISOString(),
+    content: { type: 'text' as const, text: 'hi' },
+  };
+
+  async function sendAll(a: ReturnType<typeof createWhatsAppAdapter>) {
+    await a.send(message);
+    await a.sendTypingIndicator(contact, 'wamid.ABC');
+    await a.markAsRead('wamid.ABC');
+    await a.sendReaction(contact, 'wamid.ABC', '👍');
+  }
+
+  it('names the messaging account on every message POST when set', async () => {
+    const bodies = mockSend();
+    await sendAll(createWhatsAppAdapter({ ...config, messagingAccountId: 'ma-42' }));
+    expect(bodies).toHaveLength(4);
+    for (const b of bodies) expect(b.messaging_account_id).toBe('ma-42');
+  });
+
+  it('leaves requests unchanged when unset', async () => {
+    const bodies = mockSend();
+    await sendAll(createWhatsAppAdapter(config));
+    expect(bodies).toHaveLength(4);
+    for (const b of bodies) expect(b).not.toHaveProperty('messaging_account_id');
+  });
+});
+
+describe('messageStatus', () => {
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  const message = {
+    id: 'm-1',
+    direction: 'outbound' as const,
+    channel: 'whatsapp' as const,
+    account: { channel: 'whatsapp' as const, channelAccountId: '123456789' },
+    contact: { channel: 'whatsapp' as const, channelUserId: '919999999999' },
+    timestamp: new Date().toISOString(),
+    content: { type: 'text' as const, text: 'hi' },
+  };
+
+  function mockReply(messages: unknown[]) {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ messages }),
+    } as Response) as unknown as typeof fetch;
+  }
+
+  it("surfaces Meta's message_status on the receipt", async () => {
+    mockReply([{ id: 'wamid.ABC', message_status: 'held_for_quality_assessment' }]);
+    const r = await createWhatsAppAdapter(config).send(message);
+    expect(r.messageStatus).toBe('held_for_quality_assessment');
+  });
+
+  it('omits messageStatus when Meta sends none', async () => {
+    mockReply([{ id: 'wamid.ABC' }]);
+    const r = await createWhatsAppAdapter(config).send(message);
+    expect(r).not.toHaveProperty('messageStatus');
+  });
+});

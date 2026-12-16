@@ -483,7 +483,7 @@ export function createMetaGraphBase(
       return {
         ok: false,
         reason: 'network_error',
-        hint: `Could not reach graph.facebook.com: ${
+        hint: `Could not reach ${new URL(apiBase()).host}: ${
           err instanceof Error ? err.message : String(err)
         }`,
       };

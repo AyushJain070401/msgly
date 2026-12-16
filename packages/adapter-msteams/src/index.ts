@@ -26,9 +26,22 @@ export interface MsTeamsConfig {
   jwksUrl?: string;
   /**
    * Override the OAuth2 token endpoint used to obtain outbound access tokens.
-   * Defaults to the multi-tenant Bot Framework endpoint.
+   * Defaults to the tenant-specific endpoint when `tenantId` is set, otherwise
+   * the multi-tenant Bot Framework endpoint. An explicit value always wins.
    */
   tokenUrl?: string;
+  /**
+   * Microsoft Entra tenant ID (GUID) that owns the bot's app registration.
+   * Required for SingleTenant bots — Azure stopped allowing new MultiTenant
+   * Azure Bot resources after 2025-07-31. When set, outbound tokens are
+   * requested from `https://login.microsoftonline.com/{tenantId}/oauth2/v2.0/token`.
+   */
+  tenantId?: string;
+  /**
+   * Azure Bot app type. `'SingleTenant'` requires `tenantId`. Defaults to
+   * `'SingleTenant'` when `tenantId` is set, otherwise `'MultiTenant'`.
+   */
+  appType?: 'MultiTenant' | 'SingleTenant';
   /**
    * OAuth2 scope requested for outbound tokens.
    * Defaults to `https://api.botframework.com/.default`.
@@ -75,6 +88,8 @@ export const fmt = {
 const DEFAULT_JWKS_URL = 'https://login.botframework.com/v1/.well-known/keys';
 const DEFAULT_TOKEN_URL =
   'https://login.microsoftonline.com/botframework.com/oauth2/v2.0/token';
+const tenantTokenUrl = (tenantId: string): string =>
+  `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
 const DEFAULT_TOKEN_SCOPE = 'https://api.botframework.com/.default';
 const DEFAULT_ISSUER = 'https://api.botframework.com';
 const DEFAULT_JWKS_TTL_MS = 24 * 60 * 60 * 1000;
@@ -471,7 +486,17 @@ function parseAttachment(att: TeamsAttachment): MessageContent | null {
  */
 export function createMsTeamsAdapter(config: MsTeamsConfig): MsTeamsAdapter {
   const jwksUrl = config.jwksUrl ?? DEFAULT_JWKS_URL;
-  const tokenUrl = config.tokenUrl ?? DEFAULT_TOKEN_URL;
+  const appType = config.appType ?? (config.tenantId ? 'SingleTenant' : 'MultiTenant');
+  if (appType === 'SingleTenant' && !config.tenantId && !config.tokenUrl) {
+    throw new Error(
+      "MsTeamsConfig.appType is 'SingleTenant' but tenantId is missing. Set tenantId to your Microsoft Entra tenant ID (Azure Bot → Configuration → App Tenant ID).",
+    );
+  }
+  const tokenUrl =
+    config.tokenUrl ??
+    (appType === 'SingleTenant' && config.tenantId
+      ? tenantTokenUrl(config.tenantId)
+      : DEFAULT_TOKEN_URL);
   const tokenScope = config.tokenScope ?? DEFAULT_TOKEN_SCOPE;
   const expectedIssuer = config.expectedIssuer ?? DEFAULT_ISSUER;
   const jwksTtlMs = config.jwksTtlMs ?? DEFAULT_JWKS_TTL_MS;
@@ -663,13 +688,20 @@ export function createMsTeamsAdapter(config: MsTeamsConfig): MsTeamsAdapter {
         return {
           ok: false,
           reason: 'unauthorized',
-          hint: 'Microsoft rejected the App ID / client secret pair. Re-check both in Azure AD → App registrations. If the secret expired, generate a new one.',
+          hint: 'Microsoft rejected the App ID / client secret pair. Re-check both in Azure AD → App registrations. If the secret expired, generate a new one.' +
+            (config.tenantId
+              ? ''
+              : ' Azure Bots created after July 2025 are SingleTenant: set MsTeamsConfig.tenantId to your Entra tenant ID (Azure Bot → Configuration → App Tenant ID).'),
         };
       }
       return {
         ok: false,
         reason: 'unknown',
-        hint: `Bot Framework token request failed: ${msg}`,
+        hint:
+          `Bot Framework token request failed: ${msg}` +
+          (config.tenantId
+            ? ''
+            : ' If this is a SingleTenant bot (all Azure Bots created after July 2025), set MsTeamsConfig.tenantId.'),
       };
     }
   }

@@ -171,6 +171,9 @@ function collectParams(req: WebhookRequest): Record<string, string> {
 export function createVonageSmsAdapter(config: VonageSmsConfig): VonageSmsAdapter {
   const apiBase = config.apiBase ?? DEFAULT_API_BASE;
   const signatureMethod = config.signatureMethod ?? 'sha256';
+  // HTTP Basic auth for every outbound call (SMS, Account, Numbers): Vonage is
+  // retiring api_key/api_secret in query strings and bodies on 30 Nov 2026.
+  const basicAuth = `Basic ${btoa(`${config.apiKey}:${config.apiSecret}`)}`;
 
   async function computeSignature(payload: string): Promise<string> {
     const enc = new TextEncoder();
@@ -263,8 +266,6 @@ export function createVonageSmsAdapter(config: VonageSmsConfig): VonageSmsAdapte
     }
 
     const form = new URLSearchParams({
-      api_key: config.apiKey,
-      api_secret: config.apiSecret,
       from: config.from,
       to: message.contact.channelUserId,
       text: message.content.text,
@@ -277,7 +278,13 @@ export function createVonageSmsAdapter(config: VonageSmsConfig): VonageSmsAdapte
     try {
       res = await fetch(`${apiBase}/sms/json`, {
         method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        // Credentials go in the Authorization header, never the body/URL —
+        // Vonage is deprecating query/body key+secret auth (Nov 2026). The SMS
+        // API accepts Basic auth: https://developer.vonage.com/en/api/sms
+        headers: {
+          authorization: basicAuth,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
         body: form.toString(),
       });
     } catch (err) {
@@ -343,7 +350,8 @@ export function createVonageSmsAdapter(config: VonageSmsConfig): VonageSmsAdapte
   }> {
     try {
       const res = await fetch(
-        `${apiBase}/account/numbers?api_key=${encodeURIComponent(config.apiKey)}&api_secret=${encodeURIComponent(config.apiSecret)}&size=100`,
+        `${apiBase}/account/numbers?size=100`,
+        { headers: { authorization: basicAuth } },
       );
       if (!res.ok) {
         return { owned: null, reason: `number lookup returned HTTP ${res.status}` };
@@ -426,7 +434,8 @@ export function createVonageSmsAdapter(config: VonageSmsConfig): VonageSmsAdapte
 
     try {
       const res = await fetch(
-        `${apiBase}/account/get-balance?api_key=${encodeURIComponent(config.apiKey)}&api_secret=${encodeURIComponent(config.apiSecret)}`,
+        `${apiBase}/account/get-balance`,
+        { headers: { authorization: basicAuth } },
       );
       if (res.status === 401) {
         return {

@@ -85,6 +85,17 @@ destination carrier rather than rented on your account, so there is nothing to
 look it up against — and running the E.164 gate on one would reject a valid
 configuration.
 
+## Authentication
+
+Every outbound call (SMS send, balance, rented numbers) authenticates with an
+HTTP Basic `Authorization` header built from `apiKey:apiSecret`. Credentials
+never appear in URLs or request bodies. Vonage is retiring query and body
+key/secret authentication on 30 Nov 2026, so this adapter is already compliant.
+
+This adapter uses Vonage's legacy SMS API. Vonage recommends the
+[Messages API](https://developer.vonage.com/en/messages/overview) for new
+integrations. This package does not use it yet.
+
 ## License
 
 MIT

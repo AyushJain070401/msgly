@@ -181,8 +181,12 @@ describe('createGenesysSmsAdapter', () => {
     });
 
     it('sends a text message successfully', async () => {
-      globalThis.fetch = mockTokenFetch((url) => {
+      let sentUrl = '';
+      let sentBody: unknown;
+      globalThis.fetch = mockTokenFetch((url, init) => {
         if (url.includes('/api/v2/conversations/messages')) {
+          sentUrl = url;
+          sentBody = JSON.parse(String(init?.body));
           return new Response(JSON.stringify({ id: 'genesys-msg-1' }), { status: 200 });
         }
         return null;
@@ -201,6 +205,13 @@ describe('createGenesysSmsAdapter', () => {
 
       expect(receipt.status).toBe('sent');
       expect(receipt.externalId).toBe('genesys-msg-1');
+      expect(sentUrl).toMatch(/\/api\/v2\/conversations\/messages\/agentless$/);
+      expect(sentBody).toEqual({
+        fromAddress: config.phoneNumber,
+        toAddress: '+15559876543',
+        toAddressMessengerType: 'sms',
+        textBody: 'hi there',
+      });
     });
 
     it('returns a failed receipt on API error', async () => {

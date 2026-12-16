@@ -136,11 +136,12 @@ interface TokenState {
  * before it expires (tokens are typically valid ~24h; the response's
  * `expires_in` drives the cache).
  *
- * **Send flow.** `POST /api/v2/conversations/messages` with
- * `{ fromAddress, toAddress, textBody }` starts a new SMS conversation. This
- * is modeled from Genesys Cloud's documented SMS messaging pattern —
- * verify the exact request/response shape against current Genesys Cloud API
- * docs before production use.
+ * **Send flow.** `POST /api/v2/conversations/messages/agentless`
+ * (`postConversationsMessagesAgentless`) with
+ * `{ fromAddress, toAddress, toAddressMessengerType: 'sms', textBody }`
+ * (SendAgentlessOutboundMessageRequest). The response's `id` becomes the
+ * receipt's `externalId`. Shape per the official Genesys Cloud SDK models:
+ * https://github.com/MyPureCloud/platform-client-sdk-python/blob/master/build/docs/SendAgentlessOutboundMessageRequest.md
  *
  * **Receive flow.** Genesys Cloud delivers inbound SMS and delivery-status
  * events through the Notifications API (a topic like
@@ -340,31 +341,33 @@ export function createGenesysSmsAdapter(config: GenesysSmsConfig): GenesysSmsAda
 
     try {
       const headers = await authHeaders();
-      // POST /api/v2/conversations/messages — starts a new SMS conversation.
-      // Endpoint/payload shape modeled on Genesys Cloud's documented SMS
-      // messaging pattern; verify against current API docs before
-      // production use.
-      const res = await fetch(`${apiBase}/api/v2/conversations/messages`, {
+      // Agentless outbound SMS (postConversationsMessagesAgentless).
+      // Body = SendAgentlessOutboundMessageRequest: fromAddress is a
+      // provisioned SMS number, toAddress is E.164, textBody max 765 chars
+      // for SMS. Response = SendAgentlessOutboundMessageResponse ({ id,
+      // conversationId, ... }). See the official SDK model docs:
+      // https://github.com/MyPureCloud/platform-client-sdk-python/blob/master/build/docs/SendAgentlessOutboundMessageRequest.md
+      const res = await fetch(`${apiBase}/api/v2/conversations/messages/agentless`, {
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json' },
         body: JSON.stringify({
-          fromAddress: { phoneNumber: config.phoneNumber },
-          toAddress: { phoneNumber: message.contact.channelUserId },
+          fromAddress: config.phoneNumber,
+          toAddress: message.contact.channelUserId,
+          toAddressMessengerType: 'sms',
           textBody: message.content.text,
         }),
       });
 
       const data = (await res.json().catch(() => ({}))) as {
         id?: string;
-        messageId?: string;
-        status?: string;
+        conversationId?: string;
         message?: string;
       };
 
-      if (res.status >= 200 && res.status < 300 && (data.id ?? data.messageId)) {
+      if (res.status >= 200 && res.status < 300 && data.id) {
         return {
           messageId: message.id,
-          externalId: data.id ?? data.messageId,
+          externalId: data.id,
           status: 'sent',
           timestamp: new Date().toISOString(),
         };

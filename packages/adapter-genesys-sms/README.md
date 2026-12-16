@@ -83,10 +83,17 @@ yourself from whatever handles status notification events, the same way
 
 This adapter is intentionally narrow: text messages only, no media/MMS
 attachments (Genesys Cloud's attachment upload/serving shape for SMS isn't
-modeled here), no templates, no reactions, no typing indicators. Verify the
-exact `POST /api/v2/conversations/messages` request/response shape against
-current Genesys Cloud API docs before production use — it's modeled from
-Genesys's documented SMS messaging pattern, not fetched live docs.
+modeled here), no templates, no reactions, no typing indicators.
+
+Sending uses Genesys Cloud's agentless outbound endpoint,
+`POST /api/v2/conversations/messages/agentless`, with body
+`{ fromAddress, toAddress, toAddressMessengerType: "sms", textBody }`
+(`fromAddress` must be a provisioned SMS number; `toAddress` in E.164; SMS
+text up to 765 characters). The response `id` is used as the receipt's
+`externalId`. Field names follow the official SDK model
+[SendAgentlessOutboundMessageRequest](https://github.com/MyPureCloud/platform-client-sdk-python/blob/master/build/docs/SendAgentlessOutboundMessageRequest.md).
+The inbound webhook/signature handling has not been verified against live
+Genesys docs.
 
 ## Checking the number
 

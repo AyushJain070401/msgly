@@ -52,9 +52,48 @@ hub.on('message', async (msg) => {
 });
 ```
 
+## OAuth2 (Microsoft 365, Gmail)
+
+Microsoft disables SMTP AUTH **Basic auth** (username + password) by default for Exchange Online from **end of December 2026**; logins then fail with `535 5.7.139`. Google also recommends OAuth2 over app passwords. Pass an OAuth2 credential instead of `pass` — the adapter uses SASL `XOAUTH2` for both SMTP and IMAP.
+
+`auth` accepts either `{ user, accessToken }` (a static token) or `{ user, getAccessToken }`. For SMTP the callback is called whenever nodemailer opens a connection or the server rejects a token, and for IMAP whenever a connection is opened (including the reconnect after a failed poll), so return a valid, unexpired token each time; acquiring and refreshing tokens stays in your code. Password config keeps working unchanged.
+
+```typescript
+// Microsoft 365 / Exchange Online (scopes: https://outlook.office.com/SMTP.Send, IMAP.AccessAsUser.All)
+import { ConfidentialClientApplication } from '@azure/msal-node';
+
+const msal = new ConfidentialClientApplication({ auth: { clientId, clientSecret, authority } });
+const getAccessToken = async () =>
+  (await msal.acquireTokenByRefreshToken({
+    refreshToken,
+    scopes: ['https://outlook.office.com/SMTP.Send', 'https://outlook.office.com/IMAP.AccessAsUser.All'],
+  }))!.accessToken;
+
+const outlook = createSmtpAdapter({
+  emailAddress: 'support@contoso.com',
+  smtp: { host: 'smtp.office365.com', port: 587, secure: false, auth: { user: 'support@contoso.com', getAccessToken } },
+  imap: { host: 'outlook.office365.com', port: 993, secure: true, auth: { user: 'support@contoso.com', getAccessToken } },
+});
+```
+
+```typescript
+// Gmail / Google Workspace (scope: https://mail.google.com/)
+import { OAuth2Client } from 'google-auth-library';
+
+const google = new OAuth2Client(clientId, clientSecret);
+google.setCredentials({ refresh_token: refreshToken });
+const getAccessToken = async () => (await google.getAccessToken()).token!;
+
+const gmail = createSmtpAdapter({
+  emailAddress: 'agent@gmail.com',
+  smtp: { host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: 'agent@gmail.com', getAccessToken } },
+  imap: { host: 'imap.gmail.com', port: 993, secure: true, auth: { user: 'agent@gmail.com', getAccessToken } },
+});
+```
+
 ## App-specific passwords
 
-Every major provider requires an **app-specific password** once 2FA is enabled — your normal account password will be rejected with `535`.
+Every major provider requires an **app-specific password** once 2FA is enabled — your normal account password will be rejected with `535`. Where the provider supports it (Gmail, Microsoft 365), prefer OAuth2 above.
 
 | Provider | SMTP | IMAP | Where to generate |
 | --- | --- | --- | --- |

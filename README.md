@@ -14,12 +14,12 @@
 and behaves the same on 1.6.0. One line is worth acting on today, the rest is new
 surface you can adopt when you want.
 
-### 🔴 Act now — Meta Graph API v20.0 retires 2026-09-24
+### 🔴 If you are still on 1.5.x — Meta Graph API v20.0 retired 2026-09-24
 
 `@msgly/whatsapp`, `@msgly/instagram` and `@msgly/messenger` defaulted to Graph
-`v20.0`, which Meta **turns off on 24 September 2026**. After that date every
-send on the old default fails. 1.6.0 moves the default to `v23.0`, supported
-until 2027-10-08.
+`v20.0`, which Meta **turned off on 24 September 2026**. Every send on that
+default now fails. 1.6.0 moved the default to `v23.0`, supported until
+2027-10-08.
 
 ```bash
 npm i @msgly/whatsapp@^1.6.0 @msgly/instagram@^1.6.0 @msgly/messenger@^1.6.0
@@ -34,7 +34,7 @@ createWhatsAppAdapter({ ...creds, apiVersion: 'v20.0' });
 ```
 
 An explicit `apiVersion` still wins over the default, so a hard-coded `v20.0`
-keeps failing after the retirement date. Search your codebase for `apiVersion`
+keeps failing. Search your codebase for `apiVersion`
 and either raise it to `v23.0` or drop the line and inherit the default.
 
 ### Reactions now actually send

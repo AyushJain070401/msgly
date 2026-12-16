@@ -28,6 +28,62 @@ import type { Transporter } from 'nodemailer';
  * cannot run on Edge runtimes or in a browser.
  */
 
+/** Classic username + password (SMTP AUTH PLAIN/LOGIN, IMAP LOGIN). */
+export interface PasswordAuth {
+  user: string;
+  /**
+   * For Yahoo, Gmail, and most providers with 2FA this must be an
+   * **app-specific password**, not the account password.
+   */
+  pass: string;
+}
+
+/**
+ * OAuth2 (SASL XOAUTH2) — required for Microsoft 365 / Exchange Online once
+ * Microsoft disables SMTP AUTH Basic auth (default from end of December
+ * 2026), and Google's preferred method for Gmail / Workspace.
+ *
+ * Give either a static `accessToken`, or a `getAccessToken` callback that
+ * returns a fresh token. The callback is called every time a new SMTP
+ * transport or IMAP connection is created, so tokens never go stale; token
+ * acquisition/refresh (MSAL, google-auth-library, …) stays in your code.
+ *
+ * @example
+ * auth: { user: 'bot@contoso.com', getAccessToken: () => msal.acquireToken() }
+ */
+export interface OAuth2Auth {
+  /** Optional discriminator; OAuth2 is inferred from `accessToken`/`getAccessToken`. */
+  type?: 'OAuth2';
+  user: string;
+  /** A ready-to-use bearer token. Ignored when `getAccessToken` is set. */
+  accessToken?: string;
+  /** Called for a fresh token whenever a transport/connection is created. */
+  getAccessToken?: () => Promise<string>;
+}
+
+/** Either a password or an OAuth2 credential. */
+export type MailAuth = PasswordAuth | OAuth2Auth;
+
+/** True when `auth` is an OAuth2 credential rather than a password. */
+export function isOAuth2Auth(auth: MailAuth): auth is OAuth2Auth {
+  return (
+    !('pass' in auth) ||
+    (auth as OAuth2Auth).type === 'OAuth2' ||
+    'accessToken' in auth ||
+    'getAccessToken' in auth
+  );
+}
+
+async function resolveAccessToken(auth: OAuth2Auth): Promise<string> {
+  const token = auth.getAccessToken ? await auth.getAccessToken() : auth.accessToken;
+  if (!token) {
+    throw new Error(
+      `OAuth2 auth for ${auth.user} has no accessToken and no getAccessToken callback.`,
+    );
+  }
+  return token;
+}
+
 export interface SmtpServerConfig {
   host: string;
   port: number;
@@ -36,14 +92,8 @@ export interface SmtpServerConfig {
    * (port 587), which is the usual choice for submission.
    */
   secure?: boolean;
-  auth: {
-    user: string;
-    /**
-     * For Yahoo, Gmail, and most providers with 2FA this must be an
-     * **app-specific password**, not the account password.
-     */
-    pass: string;
-  };
+  /** `{ user, pass }` or OAuth2 `{ user, accessToken | getAccessToken }`. */
+  auth: MailAuth;
 }
 
 export interface ImapServerConfig {
@@ -51,7 +101,8 @@ export interface ImapServerConfig {
   port: number;
   /** `true` for implicit TLS (port 993), which is the norm for IMAP. */
   secure?: boolean;
-  auth: { user: string; pass: string };
+  /** `{ user, pass }` or OAuth2 `{ user, accessToken | getAccessToken }`. */
+  auth: MailAuth;
   /** Mailbox to watch. Default: `'INBOX'`. */
   mailbox?: string;
 }
@@ -332,16 +383,40 @@ export function createSmtpAdapter(config: SmtpConfig): SmtpAdapter {
   let stateRestored = !config.stateStore;
   let inboundHandler: ((messages: InboundMessage[]) => void) | null = null;
 
-  function getTransporter(): Transporter {
-    if (!transporter) {
-      transporter = config.createTransport
-        ? config.createTransport(config.smtp)
-        : nodemailer.createTransport({
-            host: config.smtp.host,
-            port: config.smtp.port,
-            secure: config.smtp.secure ?? config.smtp.port === 465,
-            auth: config.smtp.auth,
-          });
+  async function getTransporter(): Promise<Transporter> {
+    if (transporter) return transporter;
+    const auth = config.smtp.auth;
+    if (config.createTransport) {
+      transporter = config.createTransport(config.smtp);
+    } else if (isOAuth2Auth(auth) && auth.getAccessToken) {
+      // One cached transport; nodemailer asks the provision callback for a
+      // token on each new connection and again (renew=true) when the server
+      // rejects one, so tokens refresh without rebuilding — or closing — a
+      // transport another send may still be using.
+      const getToken = auth.getAccessToken;
+      const t = nodemailer.createTransport({
+        host: config.smtp.host,
+        port: config.smtp.port,
+        secure: config.smtp.secure ?? config.smtp.port === 465,
+        auth: { type: 'OAuth2', user: auth.user },
+      });
+      t.set('oauth2_provision_cb', (_user: string, _renew: boolean, cb: (err: Error | null, token?: string) => void) => {
+        getToken().then(
+          (token) => (token ? cb(null, token) : cb(new Error(`getAccessToken returned no token for ${auth.user}`))),
+          (err: unknown) => cb(err instanceof Error ? err : new Error(String(err))),
+        );
+      });
+      transporter = t;
+    } else {
+      const smtpAuth = isOAuth2Auth(auth)
+        ? { type: 'OAuth2' as const, user: auth.user, accessToken: await resolveAccessToken(auth) }
+        : auth;
+      transporter = nodemailer.createTransport({
+        host: config.smtp.host,
+        port: config.smtp.port,
+        secure: config.smtp.secure ?? config.smtp.port === 465,
+        auth: smtpAuth,
+      });
     }
     return transporter;
   }
@@ -478,7 +553,7 @@ export function createSmtpAdapter(config: SmtpConfig): SmtpAdapter {
 
     try {
       const attachments = await buildNodemailerAttachments(message.attachments ?? []);
-      const info = (await getTransporter().sendMail({
+      const info = (await (await getTransporter()).sendMail({
         from: config.displayName
           ? `"${sanitizeHeaderValue(config.displayName)}" <${sanitizeHeaderValue(config.emailAddress)}>`
           : sanitizeHeaderValue(config.emailAddress),
@@ -538,13 +613,16 @@ export function createSmtpAdapter(config: SmtpConfig): SmtpAdapter {
       throw new Error('This adapter has no `imap` config — it is send-only.');
     }
     if (!imap) {
+      const auth = config.imap.auth;
       imap = config.createImapClient
         ? config.createImapClient(config.imap)
         : (new ImapFlow({
             host: config.imap.host,
             port: config.imap.port,
             secure: config.imap.secure ?? true,
-            auth: config.imap.auth,
+            auth: isOAuth2Auth(auth)
+              ? { user: auth.user, accessToken: await resolveAccessToken(auth) }
+              : { user: auth.user, pass: auth.pass },
             logger: false,
           }) as unknown as ImapClientLike);
       await imap.connect();
@@ -692,27 +770,45 @@ export function createSmtpAdapter(config: SmtpConfig): SmtpAdapter {
         hint: 'SmtpConfig.smtp.host and smtp.auth.user are required. For Yahoo use smtp.mail.yahoo.com:465; for Zoho smtp.zoho.com:465.',
       };
     }
-    if (!config.smtp.auth.pass) {
+    const auth = config.smtp.auth;
+    if (isOAuth2Auth(auth)) {
+      if (!auth.accessToken && !auth.getAccessToken) {
+        return {
+          ok: false,
+          reason: 'unauthorized',
+          hint: 'SmtpConfig.smtp.auth is OAuth2 but has neither accessToken nor getAccessToken.',
+        };
+      }
+    } else if (!auth.pass) {
       return {
         ok: false,
         reason: 'unauthorized',
-        hint: 'SmtpConfig.smtp.auth.pass is empty. Providers with 2FA (Yahoo, Gmail, Zoho) require an app-specific password, not your account password.',
+        hint: 'SmtpConfig.smtp.auth.pass is empty. Providers with 2FA (Yahoo, Gmail, Zoho) require an app-specific password, not your account password — or use OAuth2 (`auth: { user, accessToken }`).',
       };
     }
 
     try {
-      await getTransporter().verify();
+      await (await getTransporter()).verify();
       return {
         ok: true,
         accountInfo: `${config.emailAddress} via ${config.smtp.host}:${config.smtp.port}`,
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (/auth|credential|password|535|534/i.test(msg)) {
+      if (/5\.7\.139|basic auth(entication)? is disabled|smtpclientauthentication is disabled/i.test(msg)) {
         return {
           ok: false,
           reason: 'unauthorized',
-          hint: `The mail server rejected these credentials: ${msg}. Most providers require an app-specific password once 2FA is on.`,
+          hint: `The server refused password (Basic) auth: ${msg}. Microsoft 365 / Exchange Online disables SMTP AUTH Basic auth by default from end of December 2026 — switch to OAuth2: \`auth: { user, getAccessToken }\`.`,
+        };
+      }
+      if (/auth|credential|password|token|535|534/i.test(msg)) {
+        return {
+          ok: false,
+          reason: 'unauthorized',
+          hint: isOAuth2Auth(auth)
+            ? `The mail server rejected the OAuth2 token: ${msg}. Check the token is unexpired and has the SMTP/IMAP scope (Microsoft: https://outlook.office.com/SMTP.Send; Google: https://mail.google.com/).`
+            : `The mail server rejected these credentials: ${msg}. Gmail, Yahoo and most providers require an app-specific password once 2FA is on; OAuth2 (\`auth: { user, accessToken }\`) is the recommended alternative and is required for Microsoft 365.`,
         };
       }
       return { ok: false, reason: 'network_error', hint: msg };
@@ -725,7 +821,12 @@ export function createSmtpAdapter(config: SmtpConfig): SmtpAdapter {
     await poll();
     pollTimer ??= setInterval(() => {
       void poll().catch(() => {
-        // A failed poll must not kill the interval — try again next tick.
+        // A failed poll must not kill the interval — try again next tick, on a
+        // fresh connection: the old one may be dead, and with OAuth2 its token
+        // may have expired, so getImapClient() must reconnect (and re-fetch).
+        const dead = imap;
+        imap = null;
+        void dead?.logout().catch(() => {});
       });
     }, pollIntervalMs);
     // Don't hold the process open just for the poll timer.

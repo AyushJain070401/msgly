@@ -15,6 +15,20 @@ export interface InstagramConfig extends MetaGraphConfig {
    * `GET /{page-id}?fields=instagram_business_account`.
    */
   igUserId?: string;
+  /**
+   * Which Meta login flow issued `pageAccessToken`.
+   *
+   * - `'facebook'` (default): "Instagram API with Facebook Login" — a Page
+   *   access token, calls go to `graph.facebook.com`.
+   * - `'instagram'`: "Instagram API with Instagram Login" — an Instagram User
+   *   access token (e.g. from `exchangeCode`/`getLongLivedToken`), calls go to
+   *   `graph.instagram.com`. Set `appSecret` to the **Instagram** app secret
+   *   (App Dashboard → Instagram → API setup with Instagram login), since that
+   *   is what signs the webhooks for this flow.
+   *
+   * An explicit `apiBase` always wins over this.
+   */
+  loginType?: 'facebook' | 'instagram';
 }
 
 export interface InstagramTokenResult {
@@ -118,6 +132,7 @@ export interface InstagramAdapter extends Adapter {
 const INSTAGRAM_AUTH_BASE = 'https://www.instagram.com/oauth/authorize';
 const INSTAGRAM_TOKEN_BASE = 'https://api.instagram.com/oauth/access_token';
 const INSTAGRAM_GRAPH_BASE = 'https://graph.instagram.com';
+const FACEBOOK_GRAPH_BASE = 'https://graph.facebook.com';
 
 const DEFAULT_SCOPES = [
   'instagram_business_basic',
@@ -166,8 +181,15 @@ export const fmt = {
  */
 export function createInstagramAdapter(config: InstagramConfig): InstagramAdapter {
   const graphBase = INSTAGRAM_GRAPH_BASE;
+  const apiBase =
+    config.apiBase ??
+    (config.loginType === 'instagram' ? INSTAGRAM_GRAPH_BASE : FACEBOOK_GRAPH_BASE);
+  const apiRoot = `${apiBase}/${config.apiVersion ?? 'v23.0'}`;
+  // Token in the Authorization header, never the URL, so it stays out of
+  // proxy and server logs. Graph accepts Bearer on both hosts.
+  const bearer = { authorization: `Bearer ${config.pageAccessToken}` };
 
-  const base = createMetaGraphBase('instagram', config, {
+  const base = createMetaGraphBase('instagram', { ...config, apiBase }, {
     toMetaMessage: (content: MessageContent) => {
       if (content.type === 'audio' || content.type === 'file') {
         throw new Error(`Instagram does not support sending ${content.type} messages`);
@@ -316,12 +338,11 @@ export function createInstagramAdapter(config: InstagramConfig): InstagramAdapte
       throw new Error('publishPost needs either imageUrl or videoUrl.');
     }
 
-    const base = `${config.apiBase ?? 'https://graph.facebook.com'}/${config.apiVersion ?? 'v23.0'}`;
+    const base = apiRoot;
 
     // Step 1 — container. Instagram downloads the media here, so a failure at
     // this point is almost always an unreachable URL.
     const containerParams = new URLSearchParams({
-      access_token: config.pageAccessToken,
       ...(options.imageUrl ? { image_url: options.imageUrl } : {}),
       ...(options.videoUrl ? { video_url: options.videoUrl } : {}),
       ...(options.videoUrl ? { media_type: options.isReel ? 'REELS' : 'VIDEO' } : {}),
@@ -330,7 +351,7 @@ export function createInstagramAdapter(config: InstagramConfig): InstagramAdapte
 
     const containerRes = await fetch(`${base}/${encodeURIComponent(userId)}/media`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      headers: { ...bearer, 'content-type': 'application/x-www-form-urlencoded' },
       body: containerParams.toString(),
     });
     const container = (await containerRes.json().catch(() => ({}))) as {
@@ -350,9 +371,8 @@ export function createInstagramAdapter(config: InstagramConfig): InstagramAdapte
       `${base}/${encodeURIComponent(userId)}/media_publish`,
       {
         method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        headers: { ...bearer, 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
-          access_token: config.pageAccessToken,
           creation_id: container.id,
         }).toString(),
       },
@@ -384,8 +404,8 @@ export function createInstagramAdapter(config: InstagramConfig): InstagramAdapte
     externalMessageId: string,
     emoji: string,
   ): Promise<void> {
-    const base = `${config.apiBase ?? 'https://graph.facebook.com'}/${config.apiVersion ?? 'v23.0'}`;
-    const url = `${base}/me/messages?access_token=${encodeURIComponent(config.pageAccessToken)}`;
+    const base = apiRoot;
+    const url = `${base}/me/messages`;
 
     const body = emoji
       ? {
@@ -408,7 +428,7 @@ export function createInstagramAdapter(config: InstagramConfig): InstagramAdapte
 
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...bearer, 'content-type': 'application/json' },
       body: JSON.stringify(body),
     });
     if (!res.ok) {

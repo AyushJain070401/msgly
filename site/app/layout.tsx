@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import ScrollProgress from './components/ScrollProgress';
 import './globals.css';
 
 const SITE_URL = 'https://ayushjain070401.github.io/msgly/';
@@ -22,14 +21,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>
-        <div className="aurora" aria-hidden>
-          <span />
-          <span />
-          <span />
-        </div>
-        <div className="grid-lines" aria-hidden />
-        <div className="noise" aria-hidden />
-        <ScrollProgress />
         {children}
       </body>
     </html>

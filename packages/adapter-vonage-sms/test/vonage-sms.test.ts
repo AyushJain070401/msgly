@@ -81,7 +81,10 @@ describe('createVonageSmsAdapter', () => {
     expect(calls[0]!.url).toBe('https://rest.test.local/sms/json');
 
     const form = new URLSearchParams(calls[0]!.init!.body as string);
-    expect(form.get('api_key')).toBe('key-abc');
+    expect(form.get('api_key')).toBeNull();
+    expect(form.get('api_secret')).toBeNull();
+    const headers = calls[0]!.init!.headers as Record<string, string>;
+    expect(headers.authorization).toBe(`Basic ${btoa(`key-abc:${baseConfig.apiSecret}`)}`);
     expect(form.get('from')).toBe('ACMECO');
     expect(form.get('to')).toBe('447700900000');
     expect(form.get('text')).toBe('hello');
@@ -259,6 +262,18 @@ describe('createVonageSmsAdapter', () => {
     const result = await createVonageSmsAdapter(baseConfig).verifyCredentials();
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.accountInfo).toContain('12.50');
+  });
+
+  it('account and numbers calls use Basic auth, never URL credentials', async () => {
+    const calls = mockSend({ value: 1, numbers: [{ msisdn: '15550001111' }] });
+    await createVonageSmsAdapter({ ...baseConfig, from: '+15550001111' }).verifyCredentials();
+    expect(calls.length).toBeGreaterThan(0);
+    for (const c of calls) {
+      expect(c.url).not.toMatch(/api_key|api_secret/);
+      const headers = c.init!.headers as Record<string, string>;
+      expect(headers.authorization).toBe(`Basic ${btoa(`key-abc:${baseConfig.apiSecret}`)}`);
+    }
+    expect(calls.some((c) => c.url.includes('/account/get-balance'))).toBe(true);
   });
 
   it('verifyCredentials reports a 401 as unauthorized', async () => {

@@ -28,17 +28,26 @@ export interface GenesysVoiceConfig {
   /** The Genesys Cloud phone number to place calls from (E.164). */
   phoneNumber: string;
   /**
-   * Shared secret configured on the Genesys Cloud webhook/notification
-   * integration that relays inbound call and conversation-state events to
-   * this adapter's webhook endpoint.
+   * Shared secret that authenticates requests to this adapter's webhook.
    *
-   * As with `@msgly/genesys-sms`, Genesys Cloud has no single universally
-   * documented webhook-signing header, so this models a reasonable, explicit
-   * default: HMAC-SHA256 over the raw body. Verify against your integration
-   * before production use.
+   * **Genesys Cloud does not sign call/conversation events.** They arrive via
+   * the Notifications API (a WebSocket) or the AWS EventBridge integration,
+   * neither of which POSTs to your URL, so the forwarder is yours (a relay,
+   * an EventBridge API Destination, or a Workflow Data Action) and you pick
+   * how it authenticates. See `webhookAuth`.
    */
   webhookSecret?: string;
-  /** Header carrying the HMAC-SHA256 hex digest. Default: `x-genesys-signature`. */
+  /**
+   * `'hmac'` (default): header = hex HMAC-SHA256(secret, raw body), optional
+   * `sha256=` prefix. `'token'`: header = the secret itself, for senders that
+   * can only add a static header (Data Actions, EventBridge API
+   * Destinations); serve over HTTPS.
+   */
+  webhookAuth?: 'hmac' | 'token';
+  /**
+   * Header carrying the signature or token. Default: `x-genesys-signature`
+   * for `'hmac'`, `x-webhook-token` for `'token'`.
+   */
   signatureHeader?: string;
   /**
    * Accept webhooks that cannot be signature-verified (no `webhookSecret`
@@ -175,7 +184,10 @@ interface TokenState {
 export function createGenesysVoiceAdapter(config: GenesysVoiceConfig): GenesysVoiceAdapter {
   const apiBase = config.apiBase ?? `https://api.${config.region}`;
   const authBase = config.authBase ?? `https://login.${config.region}`;
-  const signatureHeader = (config.signatureHeader ?? 'x-genesys-signature').toLowerCase();
+  const webhookAuth = config.webhookAuth ?? 'hmac';
+  const signatureHeader = (
+    config.signatureHeader ?? (webhookAuth === 'token' ? 'x-webhook-token' : 'x-genesys-signature')
+  ).toLowerCase();
 
   let token: TokenState | null = null;
 
@@ -230,8 +242,12 @@ export function createGenesysVoiceAdapter(config: GenesysVoiceConfig): GenesysVo
     const signature = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
     if (typeof signature !== 'string' || !signature) return false;
 
+    if (webhookAuth === 'token') {
+      return constantTimeEqual(config.webhookSecret, signature.trim());
+    }
     const expected = await computeHmacSha256Hex(config.webhookSecret, req.rawBody);
-    return constantTimeEqual(expected.toLowerCase(), signature.toLowerCase());
+    const given = signature.trim().replace(/^sha256=/i, '').toLowerCase();
+    return constantTimeEqual(expected.toLowerCase(), given);
   }
 
   function unwrapEventBody(body: unknown): Record<string, unknown> | null {

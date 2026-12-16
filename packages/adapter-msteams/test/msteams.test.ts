@@ -323,3 +323,57 @@ describe('createMsTeamsAdapter', () => {
     expect(ok).toBe(false);
   });
 });
+
+describe('token endpoint selection', () => {
+  const { tokenUrl: _omit, ...noTokenUrl } = baseConfig;
+
+  async function tokenUrlFor(cfg: Parameters<typeof createMsTeamsAdapter>[0]): Promise<string> {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ access_token: 'at', expires_in: 3600 }),
+    } as Response);
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const res = await createMsTeamsAdapter(cfg).verifyCredentials!();
+    expect(res.ok).toBe(true);
+    return fetchMock.mock.calls[0]![0] as string;
+  }
+
+  it('uses the multi-tenant botframework.com endpoint without tenantId', async () => {
+    expect(await tokenUrlFor(noTokenUrl)).toBe(
+      'https://login.microsoftonline.com/botframework.com/oauth2/v2.0/token',
+    );
+  });
+
+  it('uses the tenant-specific endpoint when tenantId is set', async () => {
+    expect(await tokenUrlFor({ ...noTokenUrl, tenantId: 'tenant-123' })).toBe(
+      'https://login.microsoftonline.com/tenant-123/oauth2/v2.0/token',
+    );
+  });
+
+  it('honours appType MultiTenant even with tenantId', async () => {
+    expect(
+      await tokenUrlFor({ ...noTokenUrl, tenantId: 'tenant-123', appType: 'MultiTenant' }),
+    ).toBe('https://login.microsoftonline.com/botframework.com/oauth2/v2.0/token');
+  });
+
+  it('explicit tokenUrl wins over tenantId', async () => {
+    expect(await tokenUrlFor({ ...baseConfig, tenantId: 'tenant-123' })).toBe(baseConfig.tokenUrl);
+  });
+
+  it('throws when SingleTenant is set without tenantId', () => {
+    expect(() => createMsTeamsAdapter({ ...noTokenUrl, appType: 'SingleTenant' })).toThrow(/tenantId/);
+  });
+
+  it('hints at tenantId when the token request is rejected', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      text: async () => 'invalid_client',
+      json: async () => ({ error: 'invalid_client' }),
+    } as Response) as unknown as typeof fetch;
+    const res = await createMsTeamsAdapter(noTokenUrl).verifyCredentials!();
+    expect(res.ok).toBe(false);
+    expect(res.hint).toMatch(/tenantId/);
+  });
+});

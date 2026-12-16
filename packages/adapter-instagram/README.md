@@ -121,7 +121,19 @@ storage if you need it to keep resolving.
 
 ## Authentication
 
-Two ways to obtain a `pageAccessToken`:
+Meta offers two Instagram APIs, and they live on different hosts. Tell the
+adapter which one your token came from with `loginType`:
+
+| `loginType` | Meta product | Token in `pageAccessToken` | Graph host | `appSecret` |
+| --- | --- | --- | --- | --- |
+| `'facebook'` (default) | Instagram API with Facebook Login | Page access token of the linked Facebook Page | `graph.facebook.com` | Facebook app secret |
+| `'instagram'` | Instagram API with Instagram Login | Instagram User access token | `graph.instagram.com` | **Instagram** app secret (Instagram → API setup with Instagram login) |
+
+Sending, reactions, `publishPost`, sender profiles, `getChatLink` and
+`verifyCredentials` all follow `loginType` (`POST /me/messages`,
+`/{ig-user-id}/media`, `/{ig-user-id}/media_publish`). An explicit `apiBase`
+overrides it. Mixing them up (an Instagram User token against
+`graph.facebook.com`, or vice versa) fails with an invalid-token error.
 
 ### Option A — Facebook Login (traditional)
 
@@ -141,6 +153,10 @@ const adapter = createInstagramAdapter({
   pageAccessToken: '', // placeholder — will be set after OAuth
   verifyToken: process.env.META_VERIFY_TOKEN!,
 });
+
+// Once you have the long-lived token, create the adapter you send with:
+// createInstagramAdapter({ loginType: 'instagram', pageAccessToken: long.accessToken,
+//   appSecret: process.env.INSTAGRAM_APP_SECRET!, verifyToken: ..., igUserId: ... })
 
 // 1. Redirect user here to grant permissions
 app.get('/auth/instagram', (req, res) => {

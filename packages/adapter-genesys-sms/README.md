@@ -52,13 +52,31 @@ Notifications API — typically relayed to your endpoint by a configured
 webhook integration as JSON, either as a bare event object or wrapped as
 `{ topicName, eventBody }`. `handleWebhook` parses both shapes.
 
-## Webhook signature verification
+## Webhook authentication
 
-Genesys Cloud has no single universally documented webhook-signing header the
-way Twilio has `X-Twilio-Signature`. This adapter verifies **HMAC-SHA256 over
-the raw request body**, with the hex digest expected in a configurable header
-(default `x-genesys-signature`) — a reasonable, explicit default you should
-confirm against your own webhook integration's configuration.
+**Genesys Cloud does not sign these events, and does not POST them to you.**
+Inbound messages, delivery status and conversation events come from the
+Notifications API (a WebSocket) or the AWS EventBridge integration. Whatever
+forwards them to this adapter's webhook is yours (a relay service, an
+EventBridge rule with an API Destination, or a Genesys Workflow Data Action),
+so you choose how it proves itself. Two schemes are supported:
+
+| `webhookAuth` | Header (default) | Value | Use when |
+| --- | --- | --- | --- |
+| `'hmac'` (default) | `x-genesys-signature` | hex HMAC-SHA256 of the raw body with `webhookSecret` (`sha256=` prefix optional) | your relay can compute it; also proves the body wasn't altered |
+| `'token'` | `x-webhook-token` | `webhookSecret` itself | the sender can only add a static header (Data Actions, EventBridge API Destinations); HTTPS only |
+
+```typescript
+createGenesysSmsAdapter({
+  // ...
+  webhookSecret: process.env.GENESYS_WEBHOOK_SECRET,
+  webhookAuth: 'token', // EventBridge API Destination with an API-key header
+});
+```
+
+(Genesys's Open Messaging integration is the one Genesys feature that signs
+its webhooks, with `X-Hub-Signature-256`; it is a different product from
+native SMS and voice, and this adapter does not use it.)
 
 Without a `webhookSecret`, `verifySignature` **rejects by default** (fail
 closed), same posture as `@msgly/twilio-voice`. Opt out only when something
@@ -83,10 +101,20 @@ yourself from whatever handles status notification events, the same way
 
 This adapter is intentionally narrow: text messages only, no media/MMS
 attachments (Genesys Cloud's attachment upload/serving shape for SMS isn't
-modeled here), no templates, no reactions, no typing indicators. Verify the
-exact `POST /api/v2/conversations/messages` request/response shape against
-current Genesys Cloud API docs before production use — it's modeled from
-Genesys's documented SMS messaging pattern, not fetched live docs.
+modeled here), no templates, no reactions, no typing indicators.
+
+Sending uses Genesys Cloud's agentless outbound endpoint,
+`POST /api/v2/conversations/messages/agentless`, with body
+`{ fromAddress, toAddress, toAddressMessengerType: "sms", textBody }`
+(`fromAddress` must be a provisioned SMS number; `toAddress` in E.164; SMS
+text up to 765 characters). The response `id` is used as the receipt's
+`externalId`. Field names follow the official SDK model
+[SendAgentlessOutboundMessageRequest](https://github.com/MyPureCloud/platform-client-sdk-python/blob/master/build/docs/SendAgentlessOutboundMessageRequest.md).
+Send failures set `retryable`: `true` for 408, 429, 5xx and network errors,
+and 401 (the cached token is dropped, so the retry re-authenticates; bad
+client credentials then fail at the token step as not retryable), `false` for
+other 4xx. `permanent` is left unset: these errors describe the request, not
+the recipient.
 
 ## Checking the number
 

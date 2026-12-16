@@ -69,11 +69,19 @@ interface MsTeamsConfig {
   appId: string;
   /** Client secret. From Azure AD → App registrations → Certificates & secrets. */
   appPassword: string;
+  /**
+   * Entra tenant ID (GUID). Required for SingleTenant bots — which is every
+   * Azure Bot created after 2025-07-31 (Azure no longer allows new MultiTenant
+   * bots). From Azure portal → Bot resource → Configuration → App Tenant ID.
+   */
+  tenantId?: string;
+  /** 'SingleTenant' (default when tenantId is set) or 'MultiTenant'. */
+  appType?: 'MultiTenant' | 'SingleTenant';
 
   // --- overrides (you usually don't need these) ---
   /** JWKS URL for verifying inbound JWTs. Default: Bot Framework public JWKS. */
   jwksUrl?: string;
-  /** OAuth2 token endpoint. Default: multi-tenant Bot Framework endpoint. */
+  /** OAuth2 token endpoint. Default: login.microsoftonline.com/{tenantId}/... when tenantId is set, else the multi-tenant botframework.com endpoint. */
   tokenUrl?: string;
   /** OAuth2 scope. Default: https://api.botframework.com/.default. */
   tokenScope?: string;
@@ -85,6 +93,27 @@ interface MsTeamsConfig {
   clockSkewSec?: number;
 }
 ```
+
+### Single-tenant bots (created after July 2025)
+
+Azure stopped allowing creation of new MultiTenant Azure Bot resources after
+2025-07-31; new bots are SingleTenant (or User-Assigned Managed Identity, which
+this adapter does not support yet). A SingleTenant bot must request its
+outbound token from its own tenant, so pass `tenantId`:
+
+```typescript
+createMsTeamsAdapter({
+  appId: process.env.MSTEAMS_APP_ID!,
+  appPassword: process.env.MSTEAMS_APP_PASSWORD!,
+  tenantId: process.env.MSTEAMS_TENANT_ID!,
+});
+```
+
+Without `tenantId` the adapter keeps using the legacy
+`https://login.microsoftonline.com/botframework.com/oauth2/v2.0/token`
+endpoint, which only works for existing MultiTenant bots. Token scope and
+inbound JWT validation (issuer `https://api.botframework.com`) are the same for
+both app types.
 
 ## Setup (20 minutes)
 

@@ -10,10 +10,10 @@ export const channels: Channel[] = [
   { name: 'Telegram', pkg: '@msgly/telegram', category: 'Chat & social', notes: 'Bot API, inline keyboards, and channel posting via @name', campaign: 'Broadcast' },
   { name: 'WhatsApp', pkg: '@msgly/whatsapp', category: 'Chat & social', notes: 'Cloud Business API; approved MARKETING templates for campaigns', campaign: 'Policy-gated' },
   { name: 'Messenger', pkg: '@msgly/messenger', category: 'Chat & social', notes: 'Meta Send API, plus publishPost() to the Page feed', campaign: 'Broadcast' },
-  { name: 'Instagram', pkg: '@msgly/instagram', category: 'Chat & social', notes: 'Direct messages, plus publishPost() for feed posts and Reels', campaign: 'Broadcast' },
+  { name: 'Instagram', pkg: '@msgly/instagram', category: 'Chat & social', notes: 'Direct messages and publishPost(); Facebook Login or Instagram Login (graph.instagram.com)', campaign: 'Broadcast' },
   { name: 'LINE', pkg: '@msgly/line', category: 'Chat & social', notes: 'broadcast() to all friends, multicast() to a segment', campaign: 'Broadcast' },
   { name: 'Discord', pkg: '@msgly/discord', category: 'Chat & social', notes: 'HTTP Interactions with buttons and message components', campaign: 'Not for campaigns' },
-  { name: 'Microsoft Teams', pkg: '@msgly/msteams', category: 'Chat & social', notes: 'Bot Framework channel with Adaptive Card support', campaign: 'Not for campaigns' },
+  { name: 'Microsoft Teams', pkg: '@msgly/msteams', category: 'Chat & social', notes: 'Bot Framework with Adaptive Cards; single-tenant bots via tenantId', campaign: 'Not for campaigns' },
   { name: 'Slack', pkg: '@msgly/slack', category: 'Chat & social', notes: 'Events API and Block Kit; posts to a channel, not to users', campaign: 'Not for campaigns' },
   { name: 'WeChat', pkg: '@msgly/wechat', category: 'Chat & social', notes: 'massSend() to all followers or a tag group, quota-metered', campaign: 'Broadcast' },
   { name: 'Viber', pkg: '@msgly/viber', category: 'Chat & social', notes: 'broadcast() to up to 300 subscribers per call', campaign: 'Broadcast' },
@@ -23,7 +23,7 @@ export const channels: Channel[] = [
 
   { name: 'Gmail', pkg: '@msgly/gmail', category: 'Email', notes: 'Pub/Sub push delivery and MIME attachment handling', campaign: '—' },
   { name: 'Outlook / M365', pkg: '@msgly/outlook', category: 'Email', notes: 'Graph change notifications and attachment handling', campaign: '—' },
-  { name: 'SMTP / IMAP', pkg: '@msgly/smtp', category: 'Email', notes: 'Yahoo, Zoho, Fastmail or any custom mail server', campaign: 'Outbound' },
+  { name: 'SMTP / IMAP', pkg: '@msgly/smtp', category: 'Email', notes: 'Any SMTP/IMAP server; password or OAuth2 (Microsoft 365, Gmail)', campaign: 'Outbound' },
   { name: 'Resend', pkg: '@msgly/resend', category: 'Email', notes: 'Transactional email over HTTP, Edge-compatible', campaign: 'Outbound' },
   { name: 'Mailgun', pkg: '@msgly/mailgun', category: 'Email', notes: 'Transactional email, inbound routes and signed event webhooks', campaign: 'Outbound' },
   { name: 'Postmark', pkg: '@msgly/postmark', category: 'Email', notes: 'Transactional email with message streams and bounce webhooks', campaign: 'Outbound' },
@@ -33,11 +33,11 @@ export const channels: Channel[] = [
   { name: 'Twilio SMS', pkg: '@msgly/twilio-sms', category: 'SMS & voice', notes: 'SMS and MMS, with media attachments and receipts', campaign: 'Outbound' },
   { name: 'Exotel', pkg: '@msgly/exotel', category: 'SMS & voice', notes: 'India-focused SMS with DLT template compliance', campaign: 'Outbound' },
   { name: 'MSG91', pkg: '@msgly/msg91', category: 'SMS & voice', notes: 'India SMS through the DLT Flow API, template-first', campaign: 'Outbound' },
-  { name: 'Vonage', pkg: '@msgly/vonage-sms', category: 'SMS & voice', notes: 'Global SMS delivery with signed inbound webhooks', campaign: 'Outbound' },
+  { name: 'Vonage', pkg: '@msgly/vonage-sms', category: 'SMS & voice', notes: 'Global SMS with signed inbound webhooks and header-based auth', campaign: 'Outbound' },
   { name: 'Plivo', pkg: '@msgly/plivo', category: 'SMS & voice', notes: 'Global SMS and MMS with V3 signature verification', campaign: 'Outbound' },
   { name: 'Telnyx', pkg: '@msgly/telnyx', category: 'SMS & voice', notes: 'Global SMS and MMS, Ed25519-signed webhooks', campaign: 'Outbound' },
   { name: 'Dial', pkg: '@msgly/dial', category: 'SMS & voice', notes: 'Agent-provisioned numbers — SMS, MMS and iMessage with HMAC-signed webhooks', campaign: 'Policy-gated' },
-  { name: 'Genesys SMS', pkg: '@msgly/genesys-sms', category: 'SMS & voice', notes: 'Genesys Cloud CX contact-center SMS, OAuth2 client-credentials, JSON notification webhooks', campaign: 'Not for campaigns' },
+  { name: 'Genesys SMS', pkg: '@msgly/genesys-sms', category: 'SMS & voice', notes: 'Genesys Cloud CX agentless SMS; OAuth2 client credentials', campaign: 'Not for campaigns' },
   { name: 'Twilio Voice', pkg: '@msgly/twilio-voice', category: 'SMS & voice', notes: 'TwiML flows, Gather input and outbound calls', campaign: '—' },
 
   { name: 'Reddit', pkg: '@msgly/reddit', category: 'Publishing', notes: 'Subreddit posts, thread replies and inbox polling', campaign: 'Broadcast' },
@@ -247,3 +247,23 @@ await instagram.publishPost({
 });`;
 
 export const REPO = 'https://github.com/AyushJain070401/msgly';
+
+export const heroCode = `import { createHub } from '@msgly/core';
+import { createWhatsAppAdapter } from '@msgly/whatsapp';
+import { createTelegramAdapter } from '@msgly/telegram';
+import { createSmtpAdapter } from '@msgly/smtp';
+
+const hub = createHub();
+hub.register(createWhatsAppAdapter({ /* … */ }));
+hub.register(createTelegramAdapter({ /* … */ }));
+hub.register(createSmtpAdapter({ /* … */ }));
+
+// One handler, one message shape, every channel.
+hub.on('message', async (msg) => {
+  await hub.send({
+    channel: msg.channel,
+    account: msg.account,
+    contact: msg.contact,
+    content: { type: 'text', text: 'Thanks, we got it.' },
+  });
+});`;

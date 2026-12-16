@@ -4,6 +4,8 @@
 '@msgly/instagram': patch
 ---
 
+Genesys webhooks get an honest auth model and retryable send errors, and Instagram stops putting the access token in URLs.
+
 - **genesys-sms, genesys-voice:** new `webhookAuth: 'hmac' | 'token'`. Genesys
   Cloud does not sign native SMS or voice events (they come from the
   Notifications WebSocket or EventBridge), so whatever relays them chooses how

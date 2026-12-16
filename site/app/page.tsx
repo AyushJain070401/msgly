@@ -4,8 +4,6 @@ import CodeBlock from './components/CodeBlock';
 import FlowDiagram from './components/FlowDiagram';
 import CapabilityMatrix from './components/CapabilityMatrix';
 import ChannelExplorer from './components/ChannelExplorer';
-import HeroOrbit from './components/HeroOrbit';
-import CountUp from './components/CountUp';
 import BrandMark from './components/BrandMark';
 import {
   REPO,
@@ -15,6 +13,7 @@ import {
   channels,
   echoBot,
   features,
+  heroCode,
   quickstart,
   suppressionCode,
 } from './data';
@@ -31,93 +30,58 @@ export default function Home() {
         {/* ---------------- hero ---------------- */}
         <section className="hero">
           <div className="wrap hero-grid">
-            <Reveal>
-              <span className="pill">
-                <span className="dot" /> MIT licensed · TypeScript-native · Node 20+
-              </span>
-              <h1 style={{ marginTop: 22 }}>
-                One API for
-                <br />
-                <span className="grad">every messaging channel.</span>
-              </h1>
+            <div>
+              <p className="eyebrow">Open-source TypeScript library</p>
+              <h1>One API for every messaging channel.</h1>
               <p className="hero-sub">
-                Msgly collapses {adapterCount} platforms — chat, email, SMS, push and voice — into a single unified
-                interface. Register the adapters you need, send and receive in one format, and stop learning a new
-                webhook payload every quarter.
+                Send and receive across {adapterCount} platforms (chat, email, SMS, push and voice) with one message
+                format, one webhook handler and one set of retry, rate-limit and opt-out rules. Install only the
+                adapters you ship.
               </p>
               <div className="hero-cta">
                 <a className="btn primary" href="#quickstart">
-                  Get started →
+                  Get started
                 </a>
                 <a className="btn" href={REPO} target="_blank" rel="noreferrer">
-                  View on GitHub
-                </a>
-                <a className="btn" href="#channels">
-                  Browse channels
+                  GitHub
                 </a>
               </div>
-            </Reveal>
-
-            <Reveal delay={140} className="orbit-hold">
-              <HeroOrbit />
-            </Reveal>
+              <dl className="facts">
+                <div>
+                  <dt>Adapters</dt>
+                  <dd>{adapterCount}</dd>
+                </div>
+                <div>
+                  <dt>Runtime</dt>
+                  <dd>Node 20+</dd>
+                </div>
+                <div>
+                  <dt>Licence</dt>
+                  <dd>MIT</dd>
+                </div>
+              </dl>
+            </div>
+            <div className="hero-code">
+              <CodeBlock file="server.ts" code={heroCode} />
+            </div>
           </div>
 
           <div className="wrap">
-            <Reveal delay={120}>
-              <div className="stats">
-                <div className="stat">
-                  <b>
-                    <CountUp to={adapterCount} />
-                  </b>
-                  <span>channel adapters</span>
-                </div>
-                <div className="stat">
-                  <b>
-                    <CountUp to={1} />
-                  </b>
-                  <span>unified message type</span>
-                </div>
-                <div className="stat">
-                  <b>
-                    <CountUp to={0} />
-                  </b>
-                  <span>core changes to add a channel</span>
-                </div>
-                <div className="stat">
-                  <b>MIT</b>
-                  <span>licence</span>
-                </div>
-              </div>
-            </Reveal>
-          </div>
-
-          <div className="ticker" aria-hidden>
-            <div className="ticker-track">
-              {[...ticker, ...ticker].map((c, i) => (
-                <span className="chip logo-chip" key={`${c.pkg}-${i}`}>
+            <ul className="logo-row" aria-label="Supported channels">
+              {ticker.map((c) => (
+                <li key={c.pkg} title={c.name}>
                   <BrandMark pkg={c.pkg} size={18} />
-                  {c.name}
-                </span>
+                  <span>{c.name}</span>
+                </li>
               ))}
-            </div>
-          </div>
-          <div className="ticker" aria-hidden>
-            <div className="ticker-track reverse">
-              {[...ticker].reverse().concat([...ticker].reverse()).map((c, i) => (
-                <span className="chip logo-chip ghost" key={`r-${c.pkg}-${i}`}>
-                  <BrandMark pkg={c.pkg} size={18} />
-                  {c.pkg}
-                </span>
-              ))}
-            </div>
+            </ul>
           </div>
         </section>
 
         {/* ---------------- why ---------------- */}
         <section id="why">
           <div className="wrap split">
-            <Reveal>
+            <Reveal className="sticky-col">
               <p className="eyebrow">Why msgly</p>
               <h2>Multi-channel shouldn&apos;t mean multi-codebase.</h2>
               <p className="lede">
@@ -126,10 +90,31 @@ export default function Home() {
                 all of them — with retries, idempotency, capability checks and rate limiting already handled.
               </p>
               <p className="lede">
-                Channel names are open: <code style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>ChannelName</code>{' '}
+                Channel names are open: <code>ChannelName</code>{' '}
                 accepts any string, so you can publish a third-party adapter without waiting on a core release. Built-in
                 names keep editor autocomplete.
               </p>
+              <dl className="why-list">
+                <div>
+                  <dt>Webhooks</dt>
+                  <dd>Signature checks, duplicate filtering and one parsed message shape for every platform.</dd>
+                </div>
+                <div>
+                  <dt>Sending</dt>
+                  <dd>Retries with backoff, idempotency keys and per-channel rate limits.</dd>
+                </div>
+                <div>
+                  <dt>Capabilities</dt>
+                  <dd>Each adapter declares what it can carry, so unsupported content fails before it is sent.</dd>
+                </div>
+                <div>
+                  <dt>Startup</dt>
+                  <dd>
+                    <code>hub.connect()</code> checks every credential, so a bad token fails at boot, not on the
+                    first message.
+                  </dd>
+                </div>
+              </dl>
             </Reveal>
             <Reveal delay={120}>
               <CodeBlock file="echo-bot.ts" code={echoBot} />
@@ -145,7 +130,7 @@ export default function Home() {
               <h2>{adapterCount} adapters, one contract.</h2>
               <p className="lede">
                 Each channel is its own package, so you install only what you ship. Every adapter implements the same{' '}
-                <code style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>Adapter</code> interface and brings
+                <code>Adapter</code> interface and brings
                 its own credential check.
               </p>
             </Reveal>
@@ -158,7 +143,7 @@ export default function Home() {
                 <p>
                   Neither has a usable API for this — LinkedIn&apos;s messaging API is partner-gated, and automating the
                   web UI violates their terms and gets accounts banned. iMessage is reachable through{' '}
-                  <code style={{ fontFamily: 'var(--mono)' }}>@msgly/dial</code>, on a Dial-provisioned number.
+                  <code>@msgly/dial</code>, on a Dial-provisioned number.
                 </p>
               </div>
             </Reveal>
@@ -238,16 +223,16 @@ export default function Home() {
               <p className="eyebrow">Campaigns</p>
               <h2>Send to many, without getting throttled.</h2>
               <p className="lede">
-                <code style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>hub.sendBulk()</code> fans one message
+                <code>hub.sendBulk()</code> fans one message
                 out to a contact list, paced to the channel&apos;s rate limit. One bad recipient never aborts the
                 campaign: it resolves rather than rejecting, and{' '}
-                <code style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>result.results</code> comes back in
+                <code>result.results</code> comes back in
                 input order so you can zip it against your own list.
               </p>
               <p className="lede">
                 Conservative per-channel defaults ship built in (Slack 1/s, Twilio long code 1/s, Gmail ~2/s, Discord
                 5/s, Telegram 25/s, WhatsApp 60/s), overridable per call, per adapter or per hub. Cancelling via{' '}
-                <code style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>signal</code> gives you partial
+                <code>signal</code> gives you partial
                 results instead of throwing them away.
               </p>
             </Reveal>
@@ -284,9 +269,9 @@ export default function Home() {
               </p>
               <p className="lede">
                 Instagram and Facebook are different again —{' '}
-                <code style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>publishPost()</code> puts a post on
+                <code>publishPost()</code> puts a post on
                 the feed. A post has no recipient, so it deliberately sits outside{' '}
-                <code style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>send()</code> rather than pretending
+                <code>send()</code> rather than pretending
                 to be a message.
               </p>
             </Reveal>
@@ -300,15 +285,15 @@ export default function Home() {
               <p className="eyebrow">Compliance</p>
               <h2>Opt-outs are not optional.</h2>
               <p className="lede">
-                <code style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>sendBulk</code> consults a{' '}
-                <code style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>SuppressionStore</code> before every
+                <code>sendBulk</code> consults a{' '}
+                <code>SuppressionStore</code> before every
                 send — required by TCPA and TRAI/DLT for SMS, and CAN-SPAM and GDPR for email. Suppressed recipients come
                 back as <b>skipped</b>, never failed, and cost no rate limit.
               </p>
               <p className="lede">
                 If the store is unreachable the send is skipped rather than sent: not sending is the recoverable mistake.
                 Only <b>permanent</b> failures suppress — a deferral or a full mailbox is left alone. Email adapters also
-                emit the <code style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>List-Unsubscribe</code>{' '}
+                emit the <code>List-Unsubscribe</code>{' '}
                 header Gmail and Yahoo have required from bulk senders since February 2024.
               </p>
             </Reveal>
@@ -365,8 +350,8 @@ export default function Home() {
                     <span className="layer-tag">msgly · {adapterCount} packages</span>
                   </div>
                   <p>
-                    One package per platform. Each implements the same <code style={{ fontFamily: 'var(--mono)' }}>Adapter</code>{' '}
-                    interface and ships its own <code style={{ fontFamily: 'var(--mono)' }}>verifyCredentials()</code>.
+                    One package per platform. Each implements the same <code>Adapter</code>{' '}
+                    interface and ships its own <code>verifyCredentials()</code>.
                   </p>
                 </div>
                 <div className="arrow">

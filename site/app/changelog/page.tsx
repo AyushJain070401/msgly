@@ -25,15 +25,11 @@ export default function Changelog() {
               <span className="pill">
                 <span className="dot" /> Latest · v{latestVersion}
               </span>
-              <h1 style={{ marginTop: 22 }}>
-                Changelog
-                <br />
-                <span className="grad">every release, in full.</span>
-              </h1>
+              <h1 style={{ marginTop: 22 }}>Changelog</h1>
               <p className="hero-sub">
                 {releases.length} releases and {noteCount} notes, generated straight from the package
                 changelogs — so what you read here is exactly what shipped to npm. All{' '}
-                <code style={{ fontFamily: 'var(--mono)', color: 'var(--accent)' }}>@msgly/*</code>{' '}
+                <code>@msgly/*</code>{' '}
                 packages version in lockstep, so one version number describes the whole library.
               </p>
               <div className="hero-cta">
@@ -57,7 +53,7 @@ export default function Changelog() {
                 working. One item is time-critical: <code>@msgly/whatsapp</code>,{' '}
                 <code>@msgly/instagram</code> and <code>@msgly/messenger</code> defaulted to
                 Meta Graph API <code>v20.0</code>, which{' '}
-                <b>Meta retires on 24 September 2026</b>. Upgrading the packages is the whole
+                <b>Meta retired on 24 September 2026</b>, so sends on it now fail. Upgrading the packages is the whole
                 fix — unless you pinned <code>apiVersion</code> yourself, in which case your
                 explicit value still wins and must be raised.{' '}
                 <a href={`${REPO}#upgrading-to-160`} target="_blank" rel="noreferrer">

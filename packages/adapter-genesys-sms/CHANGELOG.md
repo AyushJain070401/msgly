@@ -1,5 +1,50 @@
 # @msgly/genesys-sms
 
+## 1.13.0
+
+### Minor Changes
+
+- f3a6910: Genesys webhooks get an honest auth model and retryable send errors, and Instagram stops putting the access token in URLs.
+
+  - **genesys-sms, genesys-voice:** new `webhookAuth: 'hmac' | 'token'`. Genesys
+    Cloud does not sign native SMS or voice events (they come from the
+    Notifications WebSocket or EventBridge), so whatever relays them chooses how
+    to authenticate. `'hmac'` (default, unchanged) now also accepts a `sha256=`
+    prefix. `'token'` checks a static header (`x-webhook-token` by default) for
+    senders that can only add one, such as EventBridge API Destinations and
+    Workflow Data Actions. Docs no longer present the HMAC header as a Genesys
+    scheme.
+  - **genesys-sms:** send failures now set `retryable`: `true` for 401, 408, 429,
+    5xx and network errors, `false` for other 4xx and for rejected client
+    credentials. A 401 drops the cached token so the retry re-authenticates.
+  - **instagram:** the access token is sent as `Authorization: Bearer` instead
+    of an `access_token` query or form parameter, keeping it out of logs.
+    The Instagram Login token exchange and refresh calls keep the query
+    parameter, which those endpoints require.
+
+### Patch Changes
+
+- 2fd7ddd: Keep five adapters working through recent platform changes. Every new option is
+  optional; existing configs behave as before.
+
+  - **smtp:** OAuth2 (XOAUTH2) for SMTP and IMAP via `auth: { user, accessToken }`
+    or `auth: { user, getAccessToken }`. Microsoft disables SMTP Basic auth by
+    default for Exchange Online at the end of December 2026. New error hints point
+    to OAuth2 when a server reports Basic auth disabled (`5.7.139`).
+  - **msteams:** optional `tenantId` (and `appType`) for single-tenant bots, the
+    only kind Azure lets you create since 31 July 2025. The token is then fetched
+    from `login.microsoftonline.com/{tenantId}`.
+  - **instagram:** optional `loginType: 'instagram'` routes send, reactions and
+    publishing to `graph.instagram.com` for Instagram Login tokens. Default
+    `'facebook'` keeps `graph.facebook.com`.
+  - **genesys-sms:** sends to the documented
+    `POST /api/v2/conversations/messages/agentless` with string `fromAddress` /
+    `toAddress` and `toAddressMessengerType: 'sms'`. The previous endpoint and
+    body were not Genesys's documented shape.
+  - **vonage-sms:** API key and secret are sent in an `Authorization: Basic`
+    header instead of the URL or form body, ahead of Vonage requiring header auth.
+  - @msgly/core@1.13.0
+
 ## 1.12.0
 
 ### Patch Changes

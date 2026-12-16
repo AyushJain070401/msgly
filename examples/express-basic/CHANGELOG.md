@@ -1,5 +1,22 @@
 # express-basic
 
+## 0.1.16
+
+### Patch Changes
+
+- Updated dependencies [f3a6910]
+- Updated dependencies [2fd7ddd]
+  - @msgly/instagram@1.13.0
+  - @msgly/msteams@1.13.0
+  - @msgly/discord@1.13.0
+  - @msgly/gmail@1.13.0
+  - @msgly/line@1.13.0
+  - @msgly/messenger@1.13.0
+  - @msgly/outlook@1.13.0
+  - @msgly/telegram@1.13.0
+  - @msgly/whatsapp@1.13.0
+  - @msgly/core@1.13.0
+
 ## 0.1.15
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @msgly/web-push
 
+## 1.13.0
+
+### Patch Changes
+
+- @msgly/core@1.13.0
+
 ## 1.12.0
 
 ### Patch Changes

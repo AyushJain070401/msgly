@@ -172,8 +172,9 @@ describe('send and webhook security', () => {
     expect(receipt.status).toBe('sent');
     expect(receipt.externalId).toBe('mid.123');
     expect(calls[0]!.url).toContain('/me/messages');
-    // The token rides in the query string, so it must be URL-encoded.
-    expect(calls[0]!.url).toContain('access_token=ig-token');
+    // The token rides in the Authorization header, never the URL.
+    expect(calls[0]!.url).not.toContain('access_token');
+    expect((calls[0]!.init?.headers as Record<string, string>).authorization).toBe('Bearer ig-token');
 
     const body = JSON.parse(calls[0]!.init!.body as string);
     expect(body.recipient).toEqual({ id: 'user-1' });

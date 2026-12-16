@@ -16,10 +16,13 @@ describe('loginType routes Graph calls to the right host', () => {
     vi.restoreAllMocks();
   });
 
+  const auths: (string | undefined)[] = [];
   function mockFetch() {
     const urls: string[] = [];
-    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+    auths.length = 0;
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
       urls.push(url);
+      auths.push((init?.headers as Record<string, string> | undefined)?.authorization);
       return {
         ok: true,
         status: 200,
@@ -49,8 +52,11 @@ describe('loginType routes Graph calls to the right host', () => {
     const urls = mockFetch();
     await exercise(createInstagramAdapter({ ...config, loginType }));
     expect(urls).toHaveLength(4);
-    expect(urls[0]).toMatch(new RegExp(`^${prefix}me/messages\\?`));
-    expect(urls[1]).toMatch(new RegExp(`^${prefix}me/messages\\?`));
+    expect(urls[0]).toBe(`${prefix}me/messages`);
+    expect(urls[1]).toBe(`${prefix}me/messages`);
+    // Token only ever in the header, on all four calls.
+    expect(urls.every((u) => !u.includes('access_token'))).toBe(true);
+    expect(new Set(auths)).toEqual(new Set([`Bearer ${config.pageAccessToken}`]));
     expect(urls[2]).toBe(`${prefix}ig-123/media`);
     expect(urls[3]).toBe(`${prefix}ig-123/media_publish`);
   });

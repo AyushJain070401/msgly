@@ -185,6 +185,9 @@ export function createInstagramAdapter(config: InstagramConfig): InstagramAdapte
     config.apiBase ??
     (config.loginType === 'instagram' ? INSTAGRAM_GRAPH_BASE : FACEBOOK_GRAPH_BASE);
   const apiRoot = `${apiBase}/${config.apiVersion ?? 'v23.0'}`;
+  // Token in the Authorization header, never the URL, so it stays out of
+  // proxy and server logs. Graph accepts Bearer on both hosts.
+  const bearer = { authorization: `Bearer ${config.pageAccessToken}` };
 
   const base = createMetaGraphBase('instagram', { ...config, apiBase }, {
     toMetaMessage: (content: MessageContent) => {
@@ -340,7 +343,6 @@ export function createInstagramAdapter(config: InstagramConfig): InstagramAdapte
     // Step 1 — container. Instagram downloads the media here, so a failure at
     // this point is almost always an unreachable URL.
     const containerParams = new URLSearchParams({
-      access_token: config.pageAccessToken,
       ...(options.imageUrl ? { image_url: options.imageUrl } : {}),
       ...(options.videoUrl ? { video_url: options.videoUrl } : {}),
       ...(options.videoUrl ? { media_type: options.isReel ? 'REELS' : 'VIDEO' } : {}),
@@ -349,7 +351,7 @@ export function createInstagramAdapter(config: InstagramConfig): InstagramAdapte
 
     const containerRes = await fetch(`${base}/${encodeURIComponent(userId)}/media`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      headers: { ...bearer, 'content-type': 'application/x-www-form-urlencoded' },
       body: containerParams.toString(),
     });
     const container = (await containerRes.json().catch(() => ({}))) as {
@@ -369,9 +371,8 @@ export function createInstagramAdapter(config: InstagramConfig): InstagramAdapte
       `${base}/${encodeURIComponent(userId)}/media_publish`,
       {
         method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        headers: { ...bearer, 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
-          access_token: config.pageAccessToken,
           creation_id: container.id,
         }).toString(),
       },
@@ -404,7 +405,7 @@ export function createInstagramAdapter(config: InstagramConfig): InstagramAdapte
     emoji: string,
   ): Promise<void> {
     const base = apiRoot;
-    const url = `${base}/me/messages?access_token=${encodeURIComponent(config.pageAccessToken)}`;
+    const url = `${base}/me/messages`;
 
     const body = emoji
       ? {
@@ -427,7 +428,7 @@ export function createInstagramAdapter(config: InstagramConfig): InstagramAdapte
 
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...bearer, 'content-type': 'application/json' },
       body: JSON.stringify(body),
     });
     if (!res.ok) {

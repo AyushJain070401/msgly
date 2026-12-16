@@ -352,3 +352,94 @@ describe('verifyPhoneNumber', () => {
     expect(res.hint).toContain('not permitted');
   });
 });
+
+describe('webhook auth modes', () => {
+  const rawBody = encode('{"a":1}');
+  const req = (headers: Record<string, string>) => ({ headers, rawBody, body: { a: 1 }, query: {} });
+
+  async function hmacHex(secret: string): Promise<string> {
+    const key = await globalThis.crypto.subtle.importKey(
+      'raw',
+      encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign'],
+    );
+    const sig = await globalThis.crypto.subtle.sign('HMAC', key, rawBody);
+    return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  it('accepts a sha256= prefix in hmac mode', async () => {
+    const a = createGenesysSmsAdapter({ ...config, webhookSecret: 'shh' });
+    expect(await a.verifySignature(req({ 'x-genesys-signature': `sha256=${await hmacHex('shh')}` }))).toBe(true);
+  });
+
+  it('token mode checks the static header', async () => {
+    const a = createGenesysSmsAdapter({ ...config, webhookSecret: 'shh', webhookAuth: 'token' });
+    expect(await a.verifySignature(req({ 'x-webhook-token': 'shh' }))).toBe(true);
+    expect(await a.verifySignature(req({ 'x-webhook-token': 'nope' }))).toBe(false);
+    expect(await a.verifySignature(req({}))).toBe(false);
+    // An HMAC in the old header does not satisfy token mode.
+    expect(await a.verifySignature(req({ 'x-genesys-signature': await hmacHex('shh') }))).toBe(false);
+  });
+});
+
+describe('send error classification', () => {
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const msg = {
+    id: 'l1',
+    direction: 'outbound' as const,
+    channel: 'genesys-sms' as const,
+    account: { channel: 'genesys-sms' as const, channelAccountId: '+15551234567' },
+    contact: { channel: 'genesys-sms' as const, channelUserId: '+15557654321' },
+    content: { type: 'text' as const, text: 'hi' },
+    timestamp: new Date().toISOString(),
+  };
+
+  it.each([
+    [429, true],
+    [503, true],
+    [400, false],
+    [403, false],
+  ])('HTTP %i → retryable %s, permanent undefined', async (status, retryable) => {
+    globalThis.fetch = mockTokenFetch((url) =>
+      url.includes('/agentless') ? new Response(JSON.stringify({ message: 'x' }), { status }) : null,
+    );
+    const r = await createGenesysSmsAdapter(config).send(msg as never);
+    expect(r.status).toBe('failed');
+    expect(r.error?.retryable).toBe(retryable);
+    expect(r.error?.permanent).toBeUndefined();
+  });
+
+  it('bad client credentials are not retryable', async () => {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: 'invalid_client' }), { status: 401 })) as unknown as typeof fetch;
+    const r = await createGenesysSmsAdapter(config).send(msg as never);
+    expect(r.error?.code).toBe('genesys_sms_token_failed');
+    expect(r.error?.retryable).toBe(false);
+  });
+
+  it('a 401 on send drops the cached token', async () => {
+    let tokenCalls = 0;
+    let first = true;
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).includes('/oauth/token')) {
+        tokenCalls++;
+        return new Response(JSON.stringify({ access_token: `t${tokenCalls}`, expires_in: 86400 }), { status: 200 });
+      }
+      if (first) {
+        first = false;
+        return new Response('{}', { status: 401 });
+      }
+      return new Response(JSON.stringify({ id: 'ok' }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const a = createGenesysSmsAdapter(config);
+    expect((await a.send(msg as never)).error?.retryable).toBe(true);
+    expect((await a.send(msg as never)).status).toBe('sent');
+    expect(tokenCalls).toBe(2);
+  });
+});

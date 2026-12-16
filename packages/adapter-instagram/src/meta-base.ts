@@ -193,6 +193,12 @@ export function createMetaGraphBase(
 ): MetaGraphBase {
   const apiBase = (): string => config.apiBase ?? GRAPH_API;
   const apiVersion = (): string => config.apiVersion ?? 'v23.0';
+  // Token in the Authorization header, never the URL, so it stays out of
+  // proxy and server logs. Graph accepts Bearer on graph.facebook.com and
+  // graph.instagram.com alike.
+  const authHeader = (): Record<string, string> => ({
+    authorization: `Bearer ${config.pageAccessToken}`,
+  });
   const sendUrl = (): string => `${apiBase()}/${apiVersion()}/me/messages`;
 
   const toMeta =
@@ -206,10 +212,10 @@ export function createMetaGraphBase(
     };
 
     const res = await fetch(
-      `${sendUrl()}?access_token=${encodeURIComponent(config.pageAccessToken)}`,
+      sendUrl(),
       {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { ...authHeader(), 'content-type': 'application/json' },
         body: JSON.stringify(payload),
       },
     );
@@ -263,8 +269,8 @@ export function createMetaGraphBase(
     let ok = false;
     try {
       const res = await fetch(
-        `${apiBase()}/${apiVersion()}/${encodeURIComponent(senderId)}` +
-          `?fields=${fields}&access_token=${encodeURIComponent(config.pageAccessToken)}`,
+        `${apiBase()}/${apiVersion()}/${encodeURIComponent(senderId)}?fields=${fields}`,
+        { headers: authHeader() },
       );
       if (res.ok) {
         const d = (await res.json().catch(() => ({}))) as {
@@ -340,8 +346,8 @@ export function createMetaGraphBase(
     if (!resolved) {
       try {
         const res = await fetch(
-          `${apiBase()}/${apiVersion()}/me?fields=id,username` +
-            `&access_token=${encodeURIComponent(config.pageAccessToken)}`,
+          `${apiBase()}/${apiVersion()}/me?fields=id,username`,
+          { headers: authHeader() },
         );
         if (res.ok) {
           const d = (await res.json().catch(() => ({}))) as {
@@ -453,7 +459,8 @@ export function createMetaGraphBase(
     }
     try {
       const res = await fetch(
-        `${apiBase()}/${apiVersion()}/me?access_token=${encodeURIComponent(config.pageAccessToken)}`,
+        `${apiBase()}/${apiVersion()}/me`,
+        { headers: authHeader() },
       );
       if (res.status === 401 || res.status === 400) {
         const body = (await res.json().catch(() => ({}))) as {

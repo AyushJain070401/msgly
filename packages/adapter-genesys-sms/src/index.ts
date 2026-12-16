@@ -29,20 +29,33 @@ export interface GenesysSmsConfig {
   /** The Genesys Cloud SMS-enabled phone number to send from (E.164). */
   phoneNumber: string;
   /**
-   * Shared secret configured on the Genesys Cloud webhook/notification
-   * integration that delivers inbound SMS and status events to this
-   * adapter's webhook endpoint. Required to verify `verifySignature`.
+   * Shared secret that authenticates requests to this adapter's webhook.
+   * Required for `verifySignature` (unless `allowUnverifiedWebhooks`).
    *
-   * Genesys Cloud's Notification integrations don't document one universal
-   * signing scheme the way Twilio's `X-Twilio-Signature` is documented, so
-   * this adapter models a reasonable, explicit default: HMAC-SHA256 over the
-   * raw request body, with the digest (hex) supplied in a configurable
-   * header. Verify this against your actual integration configuration
-   * (webhook connector, or an API Gateway/Lambda fronting the Notifications
-   * websocket) before relying on it in production.
+   * **Genesys Cloud does not sign native SMS events.** Inbound SMS and
+   * delivery status arrive through the Notifications API (a WebSocket) or
+   * the AWS EventBridge integration — neither POSTs to your URL — so
+   * whatever forwards them here is yours (a relay service, an EventBridge →
+   * API Destination rule, or a Genesys Workflow Data Action), and you choose
+   * how it authenticates. See `webhookAuth` for the two supported schemes.
    */
   webhookSecret?: string;
-  /** Header carrying the HMAC-SHA256 hex digest. Default: `x-genesys-signature`. */
+  /**
+   * How `webhookSecret` is presented on each request:
+   *
+   * - `'hmac'` (default): the header holds HMAC-SHA256(secret, raw body) as
+   *   hex (an optional `sha256=` prefix is accepted). Use this when your
+   *   relay can compute it — it also proves the body was not altered.
+   * - `'token'`: the header holds the secret itself. Use this when the
+   *   sender can only add a static header — Genesys Workflow Data Actions
+   *   and EventBridge API Destinations work this way. Always serve the
+   *   webhook over HTTPS.
+   */
+  webhookAuth?: 'hmac' | 'token';
+  /**
+   * Header carrying the signature or token. Default: `x-genesys-signature`
+   * for `'hmac'`, `x-webhook-token` for `'token'`.
+   */
   signatureHeader?: string;
   /**
    * Accept webhooks that cannot be signature-verified (no `webhookSecret`
@@ -89,6 +102,29 @@ function randomId(): string {
     return globalThis.crypto.randomUUID();
   }
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// ---------- Error classification ----------
+
+/** OAuth token request failed with an HTTP status (network errors are plain Errors). */
+class GenesysTokenError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'GenesysTokenError';
+  }
+}
+
+/**
+ * Genesys Cloud returns 429 when rate limited (with Retry-After) and 5xx for
+ * upstream trouble; those are worth retrying. Other 4xx are request errors
+ * (bad body, missing permission, unknown number) that will fail the same way
+ * again.
+ */
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
 }
 
 // ---------- HMAC-SHA256 signature verification ----------
@@ -153,7 +189,10 @@ interface TokenState {
 export function createGenesysSmsAdapter(config: GenesysSmsConfig): GenesysSmsAdapter {
   const apiBase = config.apiBase ?? `https://api.${config.region}`;
   const authBase = config.authBase ?? `https://login.${config.region}`;
-  const signatureHeader = (config.signatureHeader ?? 'x-genesys-signature').toLowerCase();
+  const webhookAuth = config.webhookAuth ?? 'hmac';
+  const signatureHeader = (
+    config.signatureHeader ?? (webhookAuth === 'token' ? 'x-webhook-token' : 'x-genesys-signature')
+  ).toLowerCase();
 
   let token: TokenState | null = null;
 
@@ -180,7 +219,8 @@ export function createGenesysSmsAdapter(config: GenesysSmsConfig): GenesysSmsAda
     };
 
     if (!res.ok || !data.access_token) {
-      throw new Error(
+      throw new GenesysTokenError(
+        res.status,
         `Genesys Cloud OAuth token request failed (${res.status}): ${
           data.error_description ?? data.error ?? 'unknown'
         }`,
@@ -211,8 +251,12 @@ export function createGenesysSmsAdapter(config: GenesysSmsConfig): GenesysSmsAda
     const signature = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
     if (typeof signature !== 'string' || !signature) return false;
 
+    if (webhookAuth === 'token') {
+      return constantTimeEqual(config.webhookSecret, signature.trim());
+    }
     const expected = await computeHmacSha256Hex(config.webhookSecret, req.rawBody);
-    return constantTimeEqual(expected.toLowerCase(), signature.toLowerCase());
+    const given = signature.trim().replace(/^sha256=/i, '').toLowerCase();
+    return constantTimeEqual(expected.toLowerCase(), given);
   }
 
   /**
@@ -373,6 +417,10 @@ export function createGenesysSmsAdapter(config: GenesysSmsConfig): GenesysSmsAda
         };
       }
 
+      // A 401 on a cached token means it was revoked or expired early: drop
+      // it so a retry fetches a new one (bad credentials then fail at the
+      // token step, which is not retryable).
+      if (res.status === 401) token = null;
       return {
         messageId: message.id,
         status: 'failed',
@@ -380,9 +428,25 @@ export function createGenesysSmsAdapter(config: GenesysSmsConfig): GenesysSmsAda
         error: {
           code: `genesys_sms_${res.status}`,
           message: data.message ?? `HTTP ${res.status}`,
+          // Genesys errors describe the request, not the recipient, so
+          // `permanent` stays undefined (never suppress on these).
+          // 401: the token was dropped above, so one retry re-authenticates.
+          retryable: res.status === 401 || isRetryableStatus(res.status),
         },
       };
     } catch (err) {
+      if (err instanceof GenesysTokenError) {
+        return {
+          messageId: message.id,
+          status: 'failed',
+          timestamp: new Date().toISOString(),
+          error: {
+            code: 'genesys_sms_token_failed',
+            message: err.message,
+            retryable: isRetryableStatus(err.status),
+          },
+        };
+      }
       return {
         messageId: message.id,
         status: 'failed',
@@ -390,6 +454,8 @@ export function createGenesysSmsAdapter(config: GenesysSmsConfig): GenesysSmsAda
         error: {
           code: 'genesys_sms_request_failed',
           message: err instanceof Error ? err.message : String(err),
+          // Network failure / timeout: the request may never have arrived.
+          retryable: true,
         },
       };
     }

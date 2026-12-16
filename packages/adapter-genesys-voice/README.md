@@ -64,10 +64,16 @@ from general Genesys Cloud Conversations API knowledge, not fetched live
 documentation — confirm them against your org's API version before
 production use.
 
-## Webhook signature verification
+## Webhook authentication
 
-Same HMAC-SHA256-over-raw-body model as `@msgly/genesys-sms`, with the same
-fail-closed default and `allowUnverifiedWebhooks` escape hatch.
+Genesys Cloud does not sign call/conversation events or POST them to you:
+they come from the Notifications API (WebSocket) or AWS EventBridge, so the
+forwarder is yours. Choose `webhookAuth: 'hmac'` (default: header
+`x-genesys-signature` = hex HMAC-SHA256 of the raw body) when your relay can
+compute it, or `webhookAuth: 'token'` (header `x-webhook-token` = the secret)
+when it can only send a static header, such as an EventBridge API Destination
+or a Workflow Data Action. Same as `@msgly/genesys-sms`, including the
+fail-closed default and the `allowUnverifiedWebhooks` escape hatch.
 
 ## Delivery receipts
 
